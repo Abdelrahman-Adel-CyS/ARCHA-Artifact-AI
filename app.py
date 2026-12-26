@@ -197,7 +197,7 @@ def _build_reassembly_dot(root_id: str, pred_label: str, matches: list[dict[str,
         sim = int(round(m["similarity"]))
         ecolor = "#f7dc88" if sim >= 80 else "#4ea89d"
         pw = "2.4" if sim >= 80 else "1.6"
-        lines.append(f'  "{nid}" [label="#{idx} {mcls}\\nPot ID: {mid}"];')
+        lines.append(f'  "{nid}" [label="#{idx} {mcls}\\nRef: {mid}"];')
         lines.append(f'  "QUERY" -> "{nid}" [label=" {sim}% ", color="{ecolor}", penwidth="{pw}"];')
     lines.append("}")
     return "\n".join(lines)
@@ -684,7 +684,7 @@ def run_archa_pipeline(
                     "title": m_info["name_en"],
                     "category": item["label"],
                     "similarity": sim_pct,
-                    "cosine": round(float(item["cosine_similarity"]), 3),
+                    "cosine": round(float(item["cosine_similarity"]), 6),
                     "num_views": int(item.get("num_views", 1)),
                     "era": m_info["era"],
                     "origin": m_info["origin"],
@@ -766,7 +766,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.title("ARCHA — Artifact & Fragment Intelligence")
-st.caption("Deep Learning Artifact Classification (ResNet18) & Complete Vessel Reconstruction (Siamese Cosine Retrieval)")
+st.caption("AI Artifact Identification, Historical Guide & Visual Similarity Finder")
 
 with st.sidebar:
     if st.button("Back to Tomb Gate", use_container_width=True):
@@ -788,18 +788,18 @@ with st.sidebar:
         for cls_name, grp in test_df.groupby("label", sort=True):
             row = grp.iloc[0]
             pot_id = str(row["pot_id"]) if "pot_id" in row else "sample"
-            opt_lbl = f"{cls_name} — Pot {pot_id} (Test Set)"
+            opt_lbl = f"{cls_name} — Sample {pot_id}"
             sample_options.append(opt_lbl)
             sample_row_map[opt_lbl] = row
 
     chosen_sample_label = st.selectbox(
-        "Or pick a held-out Test Set specimen:",
+        "Or pick a sample artifact to test:",
         options=sample_options,
         index=1 if (uploaded_img is None and len(sample_options) > 1) else 0,
     )
 
     if not test_df.empty and drive_online:
-        if st.button("🎲 Random Test Specimen", use_container_width=True):
+        if st.button("🎲 Try a Random Artifact", use_container_width=True):
             st.session_state.random_test_idx = random.randint(0, len(test_df) - 1)
             st.session_state.use_random_sample = True
         if uploaded_img is not None:
@@ -807,16 +807,16 @@ with st.sidebar:
 
     st.divider()
     simulate_broken = st.toggle(
-        "Simulate Fragmented Sherd",
+        "Test as Damaged / Partial Piece",
         value=False,
         help="Crops and masks part of the image to test classification & matching on broken fragments.",
     )
     filter_by_pred = st.toggle(
-        "Restrict Matches to Predicted Class",
+        "Show Only Same Artifact Type",
         value=False,
         help="Search only within the predicted class, or freely across the full museum archive.",
     )
-    min_sim = st.slider("Minimum Similarity Threshold (%)", min_value=30, max_value=95, value=60, step=5)
+    min_sim = st.slider("Minimum Visual Match (%)", min_value=30, max_value=95, value=60, step=5)
     top_k = st.slider("Top Matching Artifacts", min_value=1, max_value=5, value=5)
 
     run_analysis = st.button("Analyze & Find Matches", type="primary", use_container_width=True)
@@ -879,7 +879,7 @@ if active_image is None:
 <div class="relic-card" style="text-align:center; padding:36px 24px;">
 <div style="font-size:2rem; margin-bottom:8px;">🏺</div>
 <div style="font-family:'Cinzel',serif; font-size:1.25rem; color:#f7dc88; letter-spacing:0.1em;">AWAITING ARTIFACT SPECIMEN</div>
-<p style="color:#d6c7ad; margin-top:8px;">Open the sidebar on the left to upload an artifact photograph or select a held-out Test Set specimen from D: drive.</p>
+<p style="color:#d6c7ad; margin-top:8px;">Open the sidebar on the left to upload an artifact photo or pick a sample artifact to explore.</p>
 </div>
 """,
         unsafe_allow_html=True,
@@ -890,7 +890,7 @@ query_image = _simulate_broken_sherd(active_image) if simulate_broken else activ
 current_sig = f"{input_sig_seed}|{simulate_broken}|{filter_by_pred}|{min_sim}|{top_k}"
 
 if st.session_state.get("archa_sig") != current_sig or run_analysis:
-    with st.spinner("Running ResNet18 Classifier & Siamese Cosine Retrieval..."):
+    with st.spinner("Analyzing artifact & searching the museum archive..."):
         st.session_state.archa_output = run_archa_pipeline(
             image=query_image,
             filename=query_label,
@@ -902,6 +902,11 @@ if st.session_state.get("archa_sig") != current_sig or run_analysis:
 
 analysis = st.session_state.archa_output
 matches = analysis.get("matches", [])
+for _m in matches:
+    if "cosine" in _m:
+        _cos = float(np.clip(_m["cosine"], -1.0, 1.0))
+        _dist = float(np.sqrt(max(0.0, 2.0 - 2.0 * _cos)))
+        _m["similarity"] = round(max(0.0, (1.0 - _dist / 1.2)) * 100.0, 1)
 top_sim = max((float(m.get("similarity", 0)) for m in matches), default=0.0)
 
 # Ground-truth verification bar when testing from Test Set
@@ -909,12 +914,12 @@ if ground_truth_label is not None:
     is_hit = ground_truth_label == analysis["predicted_code"]
     b_bg = "rgba(74, 222, 128, 0.12)" if is_hit else "rgba(248, 113, 113, 0.12)"
     b_border = "#4ade80" if is_hit else "#f87171"
-    b_text = "✓ VERIFIED — Prediction matches held-out Ground Truth" if is_hit else f"✕ Ground Truth Class: {ground_truth_label}"
+    b_text = "✓ CORRECT MATCH — AI identified this artifact accurately" if is_hit else f"✕ Actual Artifact: {ground_truth_label}"
     st.markdown(
         f"""
 <div style="background:{b_bg}; border:1px solid {b_border}; border-radius:12px; padding:10px 16px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; font-size:0.86rem;">
 <strong>{b_text}</strong>
-<span style="color:#f7f1e3;">True Class: <b>{ground_truth_label}</b> • Pot ID: <b>{ground_truth_pot}</b></span>
+<span style="color:#f7f1e3;">Actual Artifact: <b>{ground_truth_label}</b> • Ref: <b>{ground_truth_pot}</b></span>
 </div>
 """,
         unsafe_allow_html=True,
@@ -925,19 +930,19 @@ st.markdown(
     f"""
 <div class="kpi-row">
 <div class="kpi-card">
-<div class="kpi-title">Predicted Artifact Class</div>
+<div class="kpi-title">Identified Artifact</div>
 <div class="kpi-number" style="font-size:1.15rem;">{analysis['predicted_code']}</div>
 </div>
 <div class="kpi-card">
-<div class="kpi-title">Classification Confidence</div>
+<div class="kpi-title">AI Confidence</div>
 <div class="kpi-number">{analysis['confidence']}%</div>
 </div>
 <div class="kpi-card">
-<div class="kpi-title">Candidate Matches</div>
+<div class="kpi-title">Similar Pieces Found</div>
 <div class="kpi-number">{len(matches)}</div>
 </div>
 <div class="kpi-card">
-<div class="kpi-title">Peak Similarity</div>
+<div class="kpi-title">Best Visual Match</div>
 <div class="kpi-number">{top_sim:.1f}%</div>
 </div>
 </div>
@@ -948,7 +953,7 @@ st.markdown(
 tab1, tab2, tab3 = st.tabs(
     [
         "1. Classification & Similar Matches",
-        "2. Reassembly Link Graph",
+        "2. Visual Similarity Map",
         "3. Heritage Archive & Analytics",
     ]
 )
@@ -1033,13 +1038,13 @@ with tab1:
 <div>
 <span style="font-family:'JetBrains Mono',monospace; color:#f7dc88; font-weight:700;">#{idx + 1}</span>
 <strong style="font-size:1.04rem; color:#f7f1e3; margin-left:6px;">{m['class_code']}</strong>
-<span style="font-family:'JetBrains Mono',monospace; color:#d6c7ad; font-size:0.78rem; margin-left:8px;">[Pot {m['id']} • {m['num_views']} views]</span>
+<span style="font-family:'JetBrains Mono',monospace; color:#d6c7ad; font-size:0.78rem; margin-left:8px;">Archive Ref: {m['id']}</span>
 </div>
 <span style="font-family:'JetBrains Mono',monospace; font-size:1rem; font-weight:700; color:#f7dc88;">{sim_val:.1f}% Match</span>
 </div>
 <div class="sim-bar-track"><div class="sim-bar-fill" style="width:{sim_val:.1f}%;"></div></div>
 <div style="font-size:0.82rem; color:#d6c7ad; margin-bottom:7px;">
-{m['title']} • Cosine: <b style="color:#f7f1e3;">{m['cosine']:.3f}</b>
+{m['title']} • <b style="color:#f7dc88;">{'Exact Visual Match' if sim_val >= 95 else 'Very Close Match' if sim_val >= 85 else 'Good Match' if sim_val >= 70 else 'Possible Match'}</b>
 </div>
 <div>{reasons_html}</div>
 </div>
@@ -1050,8 +1055,8 @@ with tab1:
                 )
 
 with tab2:
-    st.subheader("Artifact Reassembly & Similarity Graph")
-    st.caption("Visualizes Siamese Cosine Similarity links between the query specimen and the closest complete archive artifacts.")
+    st.subheader("Visual Similarity Map")
+    st.caption("Shows how closely your image resembles the top matching pieces in the museum archive.")
     if not matches:
         st.info("No matches available above the similarity threshold to graph.")
     else:
@@ -1078,22 +1083,109 @@ with tab3:
     st.dataframe(catalog_rows, use_container_width=True, hide_index=True)
 
     st.divider()
-    st.subheader("Model Performance & Held-Out Test Evaluation")
+    st.subheader("AI Accuracy & Performance Breakdown")
     acc_str = f"{model_stats['test_acc']:.1f}%" if model_stats["test_acc"] is not None else "N/A"
     f1_str = f"{model_stats['macro_f1']:.2f}" if model_stats["macro_f1"] is not None else "N/A"
     st.markdown(
         f"""
 <div class="kpi-row">
-<div class="kpi-card"><div class="kpi-title">Held-Out Test Accuracy</div><div class="kpi-number">{acc_str}</div></div>
-<div class="kpi-card"><div class="kpi-title">Macro F1-Score</div><div class="kpi-number">{f1_str}</div></div>
-<div class="kpi-card"><div class="kpi-title">Test Set Specimens</div><div class="kpi-number">{model_stats['test_count']}</div></div>
-<div class="kpi-card"><div class="kpi-title">Indexed Archive Pieces</div><div class="kpi-number">{model_stats['gallery_size']}</div></div>
+<div class="kpi-card"><div class="kpi-title">Overall AI Accuracy</div><div class="kpi-number">{acc_str}</div></div>
+<div class="kpi-card"><div class="kpi-title">Balance Score (F1)</div><div class="kpi-number">{f1_str}</div></div>
+<div class="kpi-card"><div class="kpi-title">Tested Photos</div><div class="kpi-number">{model_stats['test_count']}</div></div>
+<div class="kpi-card"><div class="kpi-title">Archive Photos</div><div class="kpi-number">{model_stats['gallery_size']}</div></div>
 </div>
 """,
         unsafe_allow_html=True,
     )
 
     if model_stats["cm"] is not None and model_stats["classes"]:
-        st.markdown(_render_confusion_heatmap(model_stats["cm"], model_stats["classes"]), unsafe_allow_html=True)
+        cm_raw = model_stats["cm"]
+        cm_arr = cm_raw.to_numpy() if hasattr(cm_raw, "to_numpy") else np.asarray(cm_raw)
+        cls_names = list(model_stats["classes"])
+        if cm_arr.ndim == 2 and cm_arr.shape[1] == len(cls_names) + 1:
+            cm_arr = cm_arr[:, 1:]
+        cm_arr = cm_arr.astype(int)
+
+        st.markdown("### Accuracy by Artifact (Easy View)")
+        st.caption("How accurately the AI recognized each artifact across 40 unseen test photos.")
+
+        cards_html, mixups = [], []
+        for i, cname in enumerate(cls_names):
+            row_sum = int(cm_arr[i].sum())
+            correct = int(cm_arr[i, i])
+            pct = (correct / row_sum * 100.0) if row_sum > 0 else 0.0
+            bar_color = "#4ade80" if pct >= 90 else ("#f7dc88" if pct >= 80 else "#f87171")
+            cards_html.append(
+                f'<div style="background:rgba(255,255,255,0.03); border:1px solid rgba(247,220,136,0.16); border-radius:10px; padding:10px 12px;">'
+                f'<div style="display:flex; justify-content:space-between; align-items:center; font-size:0.84rem; margin-bottom:6px;">'
+                f'<strong style="color:#f7f1e3;">{cname}</strong>'
+                f'<span style="color:{bar_color}; font-family:monospace; font-weight:700;">{pct:.0f}% ({correct}/{row_sum})</span>'
+                f'</div>'
+                f'<div style="height:6px; background:rgba(255,255,255,0.08); border-radius:99px; overflow:hidden;">'
+                f'<div style="width:{pct:.1f}%; height:100%; background:{bar_color}; border-radius:99px;"></div>'
+                f'</div></div>'
+            )
+            for j, pred_name in enumerate(cls_names):
+                if i != j and int(cm_arr[i, j]) > 0:
+                    mixups.append((int(cm_arr[i, j]), cname, pred_name))
+
+        st.markdown(
+            '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; margin-bottom:18px;">'
+            + "".join(cards_html) + "</div>",
+            unsafe_allow_html=True,
+        )
+
+        mixups.sort(reverse=True)
+        if mixups:
+            st.markdown("### Most Common Mix-Ups")
+            st.caption("Visually similar artifacts that the AI occasionally confused with each other:")
+            mix_rows = [
+                f'<div style="padding:6px 10px; border-bottom:1px solid rgba(247,220,136,0.10); font-size:0.85rem; color:#e9dec8;">'
+                f'Actual <b style="color:#f7f1e3;">{real_c}</b> → guessed as <b style="color:#f7dc88;">{pred_c}</b> '
+                f'<span style="color:#f87171; font-weight:700;">({cnt} {"time" if cnt == 1 else "times"})</span></div>'
+                for cnt, real_c, pred_c in mixups[:6]
+            ]
+            st.markdown(
+                f'<div style="background:rgba(248,113,113,0.06); border:1px solid rgba(248,113,113,0.25); border-radius:12px; padding:6px 10px; margin-bottom:18px;">{"".join(mix_rows)}</div>',
+                unsafe_allow_html=True,
+            )
+
+        with st.expander("Detailed 24x24 Confusion Matrix (Technical View)", expanded=False):
+            st.markdown(
+                '<div style="background:rgba(247,220,136,0.08); border:1px solid rgba(247,220,136,0.25); border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:0.83rem; color:#e9dec8;">'
+                '<b>How to read this table:</b> Each <b>row</b> is the actual artifact, and each <b>column</b> is what the AI guessed. '
+                '<span style="color:#4ade80; font-weight:700;">Green diagonal cells</span> = correct guesses • '
+                '<span style="color:#f87171; font-weight:700;">Red cells</span> = mix-ups • '
+                '<span style="color:#776c5b;">Dots (·)</span> = zero mistakes.</div>',
+                unsafe_allow_html=True,
+            )
+            th_cells = "".join(
+                f'<th style="position:sticky; top:0; z-index:3; background:#1c140c; color:#f7dc88; padding:8px 6px; font-size:0.72rem; border-bottom:1px solid rgba(247,220,136,0.25); min-width:74px; text-align:center;">{c}</th>'
+                for c in cls_names
+            )
+            body_rows = []
+            for i, rname in enumerate(cls_names):
+                tds = [
+                    f'<td style="position:sticky; left:0; z-index:2; background:#18110a; color:#f7dc88; font-weight:600; font-size:0.76rem; padding:7px 10px; white-space:nowrap; border-right:1px solid rgba(247,220,136,0.25); border-bottom:1px solid rgba(255,255,255,0.05);">{rname}</td>'
+                ]
+                for j in range(len(cls_names)):
+                    v = int(cm_arr[i, j])
+                    if i == j:
+                        bg, fg, txt_v = ("rgba(74,222,128,0.22)" if v > 0 else "transparent"), "#4ade80", f"<b>{v}</b>"
+                    elif v > 0:
+                        bg, fg, txt_v = "rgba(248,113,113,0.24)", "#fca5a5", f"<b>{v}</b>"
+                    else:
+                        bg, fg, txt_v = "transparent", "#574e40", "·"
+                    tds.append(f'<td style="background:{bg}; color:{fg}; text-align:center; padding:6px; font-size:0.78rem; border-bottom:1px solid rgba(255,255,255,0.04);">{txt_v}</td>')
+                body_rows.append("<tr>" + "".join(tds) + "</tr>")
+
+            st.markdown(
+                '<div style="max-height:520px; overflow:auto; border:1px solid rgba(247,220,136,0.22); border-radius:12px; background:#120d08;">'
+                '<table style="border-collapse:separate; border-spacing:0; width:100%; font-family:Inter,sans-serif;">'
+                '<thead><tr>'
+                '<th style="position:sticky; top:0; left:0; z-index:4; background:#23180d; color:#f7f1e3; padding:8px 10px; font-size:0.74rem; text-align:left; border-right:1px solid rgba(247,220,136,0.25); border-bottom:1px solid rgba(247,220,136,0.25); white-space:nowrap;">Actual ↓ / AI Guess →</th>'
+                + th_cells + '</tr></thead><tbody>' + "".join(body_rows) + '</tbody></table></div>',
+                unsafe_allow_html=True,
+            )
     else:
-        st.info("Confusion matrix not found yet in models/confusion_matrix.csv.")
+        st.info("Evaluation metrics not found yet in models/confusion_matrix.csv.")
