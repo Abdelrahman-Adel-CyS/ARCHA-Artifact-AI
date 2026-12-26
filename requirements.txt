@@ -1,6 +1,6 @@
 torch
 torchvision
-opencv-contrib-python-headless.
+opencv-python-headless
 pandas
 numpy
 scikit-learn
