@@ -59,3 +59,19 @@ get_embedding(path)    # numpy vector, 512 dims
 
 The model was trained on whole vessels, while the project goal is matching
 broken sherds, so performance on small fragments may be lower.
+## Dataset (24 Balanced Classes — 8,400 Images)
+
+Due to GitHub's 100 MB file size limit, the preprocessed dataset (`combined_dataset_lite.zip`, ~152.6 MB) is hosted on Google Drive:
+
+- **Download Dataset:** [combined_dataset_lite.zip (Google Drive)](https://drive.google.com/file/d/1SLP2ZSJldyFYKX7aLcEDXoWCsTr4fYP9/view?usp=drivesdk)
+- **Structure:** 24 balanced classes (21 Egyptian artifacts + 3 Roman pottery forms: `Pottery Dr18`, `Dr27`, `Dr29`) resized to `384×384`.
+- **Splits:** 6,000 Train / 1,440 Validation / 960 Test (250 / 60 / 40 per class).
+
+### Local Setup After Downloading
+1. Extract `combined_dataset_lite.zip` anywhere on your machine (it contains `csv/` and `images/`).
+2. Create `classification/local_config.py` and point it to your extracted folder:
+   ```python
+   from pathlib import Path
+
+   CSV_DIR = Path(r"YOUR_PATH\combined_dataset_lite\csv")
+   IMAGES_ROOT = Path(r"YOUR_PATH\combined_dataset_lite\images")
